@@ -1,5 +1,5 @@
 /*
- * nfs_ioman.irx: the "nfs:" iomanX device for the loader, read-only.
+ * nfs_ioman.irx: the "nfs:" iomanX device for the loader.
  * nfs:/DVD/game.iso is DVD/game.iso in the export.
  *
  * Arguments: ip= mask= gw= srv= export= uid= gid=
@@ -41,9 +41,6 @@ static int nfs_dev_open(iomanX_iop_file_t *f, const char *name, int flags, int m
 {
         int i, rc = -EMFILE;
 
-        if ((flags & FIO_O_RDWR) != FIO_O_RDONLY) {
-                return -EROFS;
-        }
         WaitSema(sema);
         if (nfs == NULL && nfs_connect()) {
                 rc = -EIO;
@@ -109,6 +106,27 @@ static int nfs_dev_read(iomanX_iop_file_t *f, void *buf, int size)
         return rc;
 }
 
+static int nfs_dev_write(iomanX_iop_file_t *f, void *buf, int size)
+{
+        typeof(files[0]) *file = f->privdata;
+        int rc;
+
+        if (size <= 0) {
+                return 0;
+        }
+        WaitSema(sema);
+        rc = nfs_pwrite(file->fid, buf, size, file->pos);
+        SignalSema(sema);
+        if (rc < 0) {
+                return -EIO;
+        }
+        file->pos += rc;
+        if (file->pos > file->size) {
+                file->size = file->pos;
+        }
+        return rc;
+}
+
 static s64 nfs_dev_lseek64(iomanX_iop_file_t *f, s64 offset, int whence)
 {
         typeof(files[0]) *file = f->privdata;
@@ -137,7 +155,7 @@ static iomanX_iop_device_ops_t nfs_ops = {
         nfs_dev_open,
         nfs_dev_close,
         nfs_dev_read,
-        (void *)nfs_eio, /* write */
+        nfs_dev_write,
         nfs_dev_lseek,
         (void *)nfs_eio, /* ioctl */
         (void *)nfs_eio, /* remove */

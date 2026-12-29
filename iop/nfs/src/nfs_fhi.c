@@ -132,7 +132,19 @@ int fhi_read(int file_handle, void *buffer, unsigned int sector_start, unsigned 
 
 int fhi_write(int file_handle, const void *buffer, unsigned int sector_start, unsigned int sector_count)
 {
-        return 0;
+        int rc;
+
+        if (fhi_size(file_handle) == 0 || sector_count == 0) {
+                return 0;
+        }
+        WaitSema(sema);
+        rc = nfs_pwrite(fids[file_handle], buffer, sector_count * 512, (uint64_t)sector_start * 512);
+        SignalSema(sema);
+        if (rc != sector_count * 512) {
+                printf("nfs_fhi: write of %u sectors at %u failed\n", sector_count, sector_start);
+                return 0;
+        }
+        return sector_count;
 }
 
 /* Opens every configured file. 0 if all of them opened */

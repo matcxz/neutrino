@@ -30,7 +30,7 @@ iLink / IEEE1394   | FAT        |![x](https://progress-bar.xyz/6?scale=2&suffix=
 UDPBD              | ALL        |![x](https://progress-bar.xyz/10?scale=2&suffix=MB/s)                             | ![x](https://progress-bar.xyz/100) | Block Device | `udpbd`
 UDPFS              | ALL        |![x](https://progress-bar.xyz/10?scale=2&suffix=MB/s)                             | ![x](https://progress-bar.xyz/100) | File System  | `udpfs`
 SMB                | FAT        |![x](https://progress-bar.xyz/5?scale=2&suffix=MB/s)                              | ![x](https://progress-bar.xyz/100) | File System  | `smb`
-NFS (read-only)    | FAT        |![x](https://progress-bar.xyz/5?scale=2&suffix=MB/s)                              | ![x](https://progress-bar.xyz/100) | File System  | `nfs`
+NFS                | FAT        |![x](https://progress-bar.xyz/5?scale=2&suffix=MB/s)                              | ![x](https://progress-bar.xyz/100) | File System  | `nfs`
 ATA (internal HDD) | FAT        |![x](https://progress-bar.xyz/30?scale=2&suffix=MB/s)                             | ![x](https://progress-bar.xyz/100) | Block Device | `ata`
 
 Clarifying information:
@@ -96,7 +96,7 @@ Options:
                     - ilink  (block device)
                     - mmce   (file system)
                     - smb    (file system)
-                    - nfs    (file system, read-only)
+                    - nfs    (file system)
                     - dvr    (file system, PSX DVR)
                     Old names still accepted: ata-net, udpbd-hdd, udpfs-hdd
                     (= -dev9=share) and usb-debug (= -bsd=usb -log=udp)
@@ -229,9 +229,9 @@ args = ["ip=192.168.1.10", "mask=255.255.255.0", "gw=192.168.1.1", "srv=192.168.
 
 `-dvd=nfs:path/to/filename.iso` plays a game from an NFS export, over the
 network adapter. It uses [unfs4](https://github.com/sahlberg/unfs4), a
-minimal NFSv4.0 client, on the same tiny TCP/IP stack as SMB. Only DVD
-images are supported: the driver is read-only, so it cannot hold HDD or
-memory card images.
+minimal NFSv4.0 client, on the same tiny TCP/IP stack as SMB. DVD images are
+only read. Virtual memory cards can be written to. HDD images have not been
+tested.
 
 On a fat PS2 over 100 Mbit, a 16 kbyte read from the Linux kernel's NFS
 server takes 2.9 ms (5.6 MB/s while reading), most of it DMA'd straight
@@ -251,13 +251,13 @@ args = ["ip=192.168.1.10", "mask=255.255.255.0", "gw=192.168.1.1", "srv=192.168.
 - `export`: the exported directory; the path is relative to it
 - `uid`, `gid`: the AUTH_SYS credentials, 0 if not given. With the usual
   root squash that is the anonymous user, so the images must be readable
-  by everyone.
+  by everyone, and a memory card image writable.
 
 The server must have NFSv4.0 enabled. The PS2 connects from a port below
 1024, so the export does not need the `insecure` option. On Linux:
 
 ```
-/srv/ps2  192.168.1.0/24(ro)
+/srv/ps2  192.168.1.0/24(rw)
 ```
 
 ## UDPFS / UDPBD PC Server

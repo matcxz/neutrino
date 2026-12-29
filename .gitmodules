@@ -3,7 +3,7 @@
 	url = https://github.com/sahlberg/usmb2.git
 [submodule "iop/nfs/unfs4"]
 	path = iop/nfs/unfs4
-	url = https://github.com/sahlberg/unfs4.git
+	url = https://github.com/matcxz/unfs4
 [submodule "iop/mmce/mmceman"]
 	path = iop/mmce/mmceman
 	url = https://github.com/ps2max32/mmceman.git

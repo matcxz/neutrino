@@ -133,3 +133,19 @@ int nfs_pread(uint8_t *fh, void *buf, int count, uint64_t offset)
         }
         return done;
 }
+
+#define WRITE_MAX 1024
+
+int nfs_pwrite(uint8_t *fh, const void *buf, int count, uint64_t offset)
+{
+        int done, n, rc;
+
+        for (done = 0; done < count; done += rc) {
+                n = count - done > WRITE_MAX ? WRITE_MAX : count - done;
+                rc = unfs4_pwrite(nfs, fh, (uint8_t *)buf + done, n, offset + done);
+                if (rc <= 0 || rc > n) {
+                        return done ? done : -1;
+                }
+        }
+        return done;
+}
