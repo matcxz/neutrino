@@ -1,0 +1,27 @@
+# RetroAchievements (xeRAbora) support for neutrino.
+#
+# Run the xeRAbora PC client (listening on UDP 18194) and launch neutrino with:
+#   neutrino.elf -dvd=<game.iso> -cfg=ra -ra=<SLUS_xxx.wl>
+#
+# The watch list (.wl, RAWL format) is produced by the xeRAbora client from the
+# game's achievement set and placed next to the image. ee_core builds one
+# memory snapshot per VBlank and raagent.irx streams it to the PC client.
+#
+# Adapt the IPs to your network: the PS2 (ministack ip=) and the PC running
+# xeRAbora (pc=).
+
+[[module]]
+file = "smap.irx"
+env = ["EE"]
+
+[[module]]
+file = "ministack.irx"
+args = ["ip=192.168.1.10"]
+env = ["EE"]
+
+[[module]]
+file = "raagent.irx"
+args = ["pc=192.168.1.100", "mask=255.255.255.0", "gw=192.168.1.1",
+        "snap=__RA_SNAP__", "hash=__RA_HASH__", "id=__RA_ID__"]
+env = ["EE"]
+load_order = 40

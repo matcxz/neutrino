@@ -1,0 +1,5 @@
+#IOP-ILB#
+# raagent exports nothing for other modules; only its own registration.
+L raagent
+V 0100
+F 0000

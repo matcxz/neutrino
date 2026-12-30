@@ -345,6 +345,47 @@ To enable it for one game only, add `dev9 = "online"` to the game in `config/com
 Known limitations:
 - Disc reads and the game's traffic share the network adapter and the IOP, so heavy reads can slow both down.
 
+## RetroAchievements (xeRAbora)
+
+Neutrino can stream the PS2's RAM to the [xeRAbora](https://github.com/hacan359/xerabora) PC client,
+which turns RetroAchievements into triggers on real hardware (PS2), without any frontend.
+
+Architecture (all new code is modular, no core changes):
+- `ee/ee_core/src/ra.c` — installs a VBlank handler (`RA_Init`) that reads the
+  watch list the loader placed in module storage (`eec.raWatch`) and writes one
+  snapshot per frame (`struct ra_snap`, protocol layout from `xeRAbora`) into
+  `eec.raSnapBuf`. Direct values only in this revision; pointer chains (RAN2),
+  patches (RAX1) and changes-only (RA1D) are not yet implemented.
+- `iop/raagent/raagent.c` — an IOP module on top of `ministack` that binds UDP
+  18195, discovers the xeRAbora PC client (`RAP1`/`RAO1`), answers its
+  identification (`RAQ1` with the image hash + serial) and streams the
+  snapshot as `RA15` datagrams to UDP 18194, reading it from EE RAM via SIF DMA.
+- `ee/loader/src/rahash.c` — the PS2 image hash xeRAbora uses for `RAQ1`:
+  `MD5(boot name from SYSTEM.CNF || boot ELF contents)`.
+- `ee/loader/config/ra.toml` — example config loading `smap.irx`, `ministack.irx`
+  and `raagent.irx`. Module args may carry the tokens `__RA_SNAP__`, `__RA_HASH__`,
+  `__RA_ID__` which the loader replaces with the snapshot buffer's EE physical
+  address, the image hash and the game serial.
+
+To use it:
+
+1. Build (ps2max): `make && make copy`. `raagent.irx` lands in `ee/loader/modules`.
+2. Run xeRAbora on a PC on the same network (it listens on UDP 18194).
+3. Launch neutrino, for example:
+   ```
+   neutrino.elf -cfg=ra -ra=SLUS_210.65.wl -dvd=usb:/games/SLUS_210.65.iso
+   ```
+   where `SLUS_210.65.wl` is a RAWL watch list produced by the xeRAbora client
+   for that game, and `192.168.1.100`/`192.168.1.10` in `config/ra.toml` match
+   your PC and PS2 addresses.
+
+Notes:
+- No PS2 frontend is involved; xeRAbora on PC drives everything.
+- The image hash is computed from ISO images only (`-dvd=<file.iso>`), not from a
+  real disc in the drive (yet).
+- There is no PS2 hardware available to validate this against, so the code is
+  review-ready and builds with ps2max, but it has not been run on a real console.
+
 ## Third-Party Loaders
 The following third-party projects use neutrino:
 

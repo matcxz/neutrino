@@ -39,6 +39,9 @@ long long lseek64(int fd, long long offset, int whence);
 #include "iso_cnf.h"
 #include "xparam.h"
 #include "tomlc17.h"
+#include "rahash.h"
+#include "ra_snap.h"
+#include "ra_watch.h"
 
 #define NEWLIB_PORT_AWARE
 #include <fileXio_rpc.h>
@@ -47,6 +50,15 @@ long long lseek64(int fd, long long offset, int whence);
 
 struct SModule mod_ee_core;
 struct SModule mod_spu2init = {.sFileName = "spu2init.irx"};
+
+/* RetroAchievements (xeRAbora): watch list file (-ra=<file.wl>) and the
+ * snapshot buffer the loader places behind the IOP modules in module
+ * storage, plus the image hash and serial passed to raagent.irx. */
+static char s_ra_watchlist[512];
+static char s_ra_hash[33];
+static char s_ra_id[16];
+static void *s_ra_snap_buf = NULL;
+static unsigned int s_ra_snap_bytes = 0;
 
 void print_usage()
 {
@@ -144,6 +156,11 @@ void print_usage()
     printf("\n");
     printf("  -cfg=<file>       Load extra user/game specific config file (without .toml extension)\n");
     printf("\n");
+    printf("  -ra=<file>        RetroAchievements watch list (RAWL) for the current game,\n");
+    printf("                    placed behind the IOP modules in module storage so ee_core\n");
+    printf("                    can build a memory snapshot every VBlank. Without this, RA\n");
+    printf("                    is disabled.\n");
+    printf("\n");
     printf("  -dbc              Enable debug colors\n");
     printf("  -logo             Enable logo (adds rom0:PS2LOGO to arguments)\n");
     printf("  -qb               Quick-Boot directly into load environment\n");
@@ -201,6 +218,10 @@ static int parse_cmdline_args(int argc, char *argv[], int *out_iELFArgcStart)
             sys.sGSM = &argv[i][5];
         else if (!strncmp(argv[i], "-cfg=", 5))
             sys.sCFGFile = &argv[i][5];
+        else if (!strncmp(argv[i], "-ra=", 4)) {
+            strncpy(s_ra_watchlist, &argv[i][4], sizeof(s_ra_watchlist) - 1);
+            s_ra_watchlist[sizeof(s_ra_watchlist) - 1] = '\0';
+        }
         else if (!strncmp(argv[i], "-dev9=", 6))
             sys.sDEV9 = &argv[i][6];
         else if (!strncmp(argv[i], "-log=", 5))
@@ -1416,6 +1437,39 @@ int main(int argc, char *argv[])
         irxptr_end = (uint8_t *)(cheatptr + sys.cheats_count + 2);
     }
 
+    //
+    // RetroAchievements (xeRAbora): place the watch list and one snapshot
+    // buffer behind the cheats in module storage, and point ee_core at them.
+    //
+    if (s_ra_watchlist[0] != '\0') {
+        int fd = open(s_ra_watchlist, O_RDONLY);
+        if (fd >= 0) {
+            struct ra_watch_file wlf;
+            if (read(fd, &wlf, sizeof(wlf)) == (ssize_t)sizeof(wlf) &&
+                wlf.magic == RA_WATCH_MAGIC && wlf.version == RA_WATCH_VERSION &&
+                wlf.count > 0 && wlf.count <= RA_WATCH_MAX) {
+                unsigned int wl_bytes = sizeof(wlf) + wlf.count * sizeof(unsigned int);
+                uint8_t *wl_ptr = irxptr_end;
+                irxptr_end = skip_zero_word(irxptr_end, wl_bytes);
+                lseek(fd, 0, SEEK_SET);
+                if (read(fd, irxptr_end, wl_bytes) == (ssize_t)wl_bytes) {
+                    sys.eecore.raWatch = irxptr_end;
+                    sys.eecore.raWatchCount = wlf.count;
+                    sys.eecore.raSnapBytes = wlf.bytes;
+                    irxptr_end += wl_bytes;
+                }
+            }
+            close(fd);
+        }
+    }
+
+    /* One snapshot buffer, 64-byte aligned, right after the watch list. */
+    if (sys.eecore.raWatch != NULL) {
+        s_ra_snap_buf = skip_zero_word(irxptr_end, RA_SNAP_TOTAL);
+        sys.eecore.raSnapBuf = s_ra_snap_buf;
+        irxptr_end = s_ra_snap_buf + RA_SNAP_TOTAL;
+    }
+
     // The word between the modules that games expect to be 0
     memset((void *)EEC_ZERO_WORD_2, 0, EEC_ZERO_SIZE);
 
@@ -1441,6 +1495,75 @@ int main(int argc, char *argv[])
 
     // Copy settings to module memory
     *set_ee_core = sys.eecore;
+
+    // RetroAchievements: image hash + serial + snapshot address for raagent.irx.
+    // Module args may carry the tokens __RA_SNAP__, __RA_HASH__, __RA_ID__ which
+    // the loader replaces here (the ra.toml example uses them).
+    if (sys.eecore.raSnapBuf != NULL) {
+        if (sys.sDVDMode != NULL && sys.sDVDMode[0] != '\0' &&
+            strcmp(sys.sDVDMode, "no") != 0) {
+            if (ra_hash_iso(sys.sDVDMode, s_ra_hash) != 0)
+                s_ra_hash[0] = '\0';
+        }
+        strncpy(s_ra_id, sys.eecore.GameID, sizeof(s_ra_id) - 1);
+        s_ra_id[sizeof(s_ra_id) - 1] = '\0';
+
+        irxtab_t *tab = (irxtab_t *)sys.eecore.ModStorageStart;
+        uintptr_t snap_phys = (uintptr_t)sys.eecore.raSnapBuf & 0x1FFFFFFF;
+        for (j = 0; j < tab->count; j++) {
+            irxptr_t *m = &tab->modules[j];
+            if (!m->args || m->arg_len <= 0)
+                continue;
+            char buf[256];
+            uint32_t n = m->arg_len < sizeof(buf) ? m->arg_len : (uint32_t)sizeof(buf) - 1;
+            memcpy(buf, m->args, n);
+            buf[n] = '\0';
+            char *p = buf;
+            int changed = 0;
+            while ((p = strstr(p, "__RA_SNAP__")) != NULL) {
+                char tmp[512];
+                snprintf(tmp, sizeof(tmp), "%lx", (unsigned long)snap_phys);
+                uint32_t pre = p - buf;
+                uint32_t post = strlen(p + 11);
+                if (pre + strlen(tmp) + post < sizeof(tmp)) {
+                    memmove(p + strlen(tmp), p + 11, post + 1);
+                    memcpy(p, tmp, strlen(tmp));
+                    changed = 1;
+                    p += strlen(tmp);
+                } else {
+                    break;
+                }
+            }
+            p = buf;
+            while ((p = strstr(p, "__RA_HASH__")) != NULL) {
+                uint32_t pre = p - buf;
+                uint32_t post = strlen(p + 11);
+                if (pre + strlen(s_ra_hash) + post < sizeof(buf)) {
+                    memmove(p + strlen(s_ra_hash), p + 11, post + 1);
+                    memcpy(p, s_ra_hash, strlen(s_ra_hash));
+                    changed = 1;
+                    p += strlen(s_ra_hash);
+                } else {
+                    break;
+                }
+            }
+            p = buf;
+            while ((p = strstr(p, "__RA_ID__")) != NULL) {
+                uint32_t pre = p - buf;
+                uint32_t post = strlen(p + 9);
+                if (pre + strlen(s_ra_id) + post < sizeof(buf)) {
+                    memmove(p + strlen(s_ra_id), p + 9, post + 1);
+                    memcpy(p, s_ra_id, strlen(s_ra_id));
+                    changed = 1;
+                    p += strlen(s_ra_id);
+                } else {
+                    break;
+                }
+            }
+            if (changed)
+                strncpy((char *)m->args, buf, m->arg_len);
+        }
+    }
 
     //
     // Load EECORE ELF sections

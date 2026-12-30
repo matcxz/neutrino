@@ -21,6 +21,7 @@
 #include "asm.h"
 #include "cheat_api.h"
 #include "gsm_api.h"
+#include "ra.h"
 #include "eecore_config.h"
 
 extern void *_stack_end;
@@ -79,6 +80,12 @@ int main(int argc, char **argv)
         if ((eec.GsmVideoMode != EECORE_GSM_VMODE_NONE) && ((eec.flags & EECORE_FLAG_UNHOOK) == 0)) {
             DPRINTF("Enabling GSM\n");
             EnableGSM();
+        }
+
+        // RetroAchievements (xeRAbora): one snapshot per frame, on VBlank
+        if (eec.raWatch != NULL && eec.raSnapBuf != NULL) {
+            DPRINTF("Enabling RetroAchievements\n");
+            RA_Init();
         }
 
         // Install kernel hooks

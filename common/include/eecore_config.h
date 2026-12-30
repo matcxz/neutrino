@@ -118,6 +118,13 @@ struct ee_core_data
     struct eec_ioprp ioprp[EEC_IOPRP_MAX];
     // Checksums for modules at: 0x95000 - 0xb5000 = 128KiB
     uint32_t mod_checksum_4k[EEC_MOD_CHECKSUM_COUNT];
+
+    // RetroAchievements (xeRAbora): watch list placed by the loader behind
+    // the IOP modules in module storage, sized to the set.
+    void *raWatch;          /* struct ra_watch_file + entries (+ chains) */
+    unsigned int raWatchCount;
+    unsigned int raSnapBytes; /* bytes of watched values per snapshot */
+    void *raSnapBuf;        /* EE address of the snapshot buffer (snap= for raagent) */
 } __attribute__((packed, aligned(4)));
 
 extern struct ee_core_data eec;
